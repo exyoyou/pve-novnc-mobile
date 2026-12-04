@@ -33,6 +33,9 @@ ACTION=install
 WANT_TP=1
 WANT_H264=1
 WANT_HOOK=0
+# bash -c "..." 后面的第一个词会被当成 $0（脚本名）而不是参数。正确写法是 -- --check，
+# 但如果漏写了前面的 --，--check 会落到 $0 里被吞掉、变成默认安装。这里把它捡回来。
+case "$0" in --?*) set -- "$0" "$@" ;; esac
 for a in "$@"; do
     case "$a" in
         --) ;;

@@ -22,6 +22,7 @@
 set -eu
 
 MARK='<!-- novnc-touchpad -->'
+TESTED_VERSIONS="1.7.0-3"      # 与 touchpad.js 里的 TESTED_VERSIONS 保持一致
 NOVNC_DIR_DEFAULT=/usr/share/novnc-pve
 NOVNC_DIR=${NOVNC_DIR:-$NOVNC_DIR_DEFAULT}
 TPL=$NOVNC_DIR/index.html.tpl
@@ -122,6 +123,14 @@ case "$ACTION" in
     install)
         need_root
         js=$(src_js)
+        # 版本提醒（不阻止安装：浏览器端会检查 noVNC 内部接口，不兼容时自动停用）
+        if [ "$TESTMODE" = 0 ]; then
+            ver=$(dpkg-query -W -f='${Version}' novnc-pve 2>/dev/null || echo 未知)
+            case " $TESTED_VERSIONS " in
+                *" $ver "*) ;;
+                *) echo "提示：novnc-pve $ver 未经测试（已测试：$TESTED_VERSIONS）。照常安装；若不兼容，触摸板模式会自动停用。" ;;
+            esac
+        fi
         apply
         # 要求装钩子，或以前已装过钩子（更新时同步钩子用的副本，否则升级后会恢复成旧版）
         if [ "$TESTMODE" = 0 ] && { [ "$WANT_HOOK" = 1 ] || [ -f "$HOOK" ]; }; then

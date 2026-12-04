@@ -50,6 +50,31 @@ const APP_URL = findAppUrl();
 if (!APP_URL) throw new Error("novnc-touchpad: 找不到 noVNC 的 app.js 引用，未启用");
 const UI = (await import(APP_URL)).default;
 
+// ---- 版本 / 兼容性检查 ----
+// 本脚本依赖 noVNC 的内部实现（非公开 API），noVNC 升级后可能变化。
+// 硬检查：所需的内部函数/对象都在才启用，否则完全不干预、交还 noVNC 原逻辑。
+// 软检查：app.js 地址里的版本号（PVE 的 novnc-pve 包版本）不在已测试列表时，设置里提示一下。
+const TESTED_VERSIONS = ["1.7.0-3"];
+const NOVNC_VER = (() => { try { return new URL(APP_URL).searchParams.get("ver") || "未知"; } catch (e) { return "未知"; } })();
+const compat = { checked: false, ok: false, missing: [] };
+function checkCompat(rfb) {
+    if (compat.checked) return compat.ok;
+    const miss = [];
+    const fn = (o, k, name) => { if (!o || typeof o[k] !== "function") miss.push(name + "." + k); };
+    for (const k of ["_handleGesture", "_fakeMouseMove", "_handleMouseButton", "_updateScale", "_updateClip", "_screenSize"]) fn(rfb, k, "RFB");
+    const d = rfb._display;
+    for (const k of ["viewportChangePos", "viewportChangeSize"]) fn(d, k, "Display");
+    if (!d || !d._viewportLoc || !("scale" in d) || !("clipViewport" in d) || !("width" in d)) miss.push("Display 属性");
+    for (const k of ["attach", "detach"]) fn(rfb._gestures, k, "GestureHandler");
+    fn(rfb._cursor, "move", "Cursor");
+    if (!(rfb._canvas instanceof HTMLCanvasElement) || !(rfb._screen instanceof HTMLElement)) miss.push("RFB._canvas/_screen");
+    if (!("_mousePos" in rfb) || !("showDotCursor" in rfb)) miss.push("RFB 属性");
+    Object.assign(compat, { checked: true, ok: miss.length === 0, missing: miss });
+    if (!compat.ok) console.warn("novnc-touchpad: noVNC " + NOVNC_VER + " 不兼容，触摸板模式已停用。缺少：", miss);
+    updateNote();
+    return compat.ok;
+}
+
 // 光标位置用「远程桌面像素坐标」保存（fx, fy），这样画面滚动/缩放时光标指向的内容不变
 const st = {
     rfb: null, fx: 0, fy: 0,
@@ -60,7 +85,7 @@ const st = {
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const rectOf = (rfb) => rfb._canvas.getBoundingClientRect();
-const usable = (rfb) => rfb && rfb._rfbConnectionState === "connected" && !rfb.dragViewport && !rfb._viewOnly;
+const usable = (rfb) => rfb && rfb._rfbConnectionState === "connected" && checkCompat(rfb) && !rfb.dragViewport && !rfb._viewOnly;
 // 画布或它外面的黑边（竖屏时画面上下的空白）都算触摸板区域
 const onSurface = (rfb, t) => t === rfb._canvas || t === rfb._screen;
 const active = (ev) => { const rfb = UI.rfb; return enabled() && usable(rfb) && onSurface(rfb, ev.target) ? rfb : null; };
@@ -70,7 +95,7 @@ const active = (ev) => { const rfb = UI.rfb; return enabled() && usable(rfb) && 
 const extra = { rfb: null, gh: null };
 function updateExtra() {
     const rfb = UI.rfb;
-    const want = enabled() && rfb && rfb._screen && rfb._gestures ? rfb : null;
+    const want = enabled() && rfb && rfb._screen && rfb._gestures && checkCompat(rfb) ? rfb : null;
     if (extra.rfb === want) return;
     if (extra.gh) { try { extra.gh.detach(); } catch (e) { /* ignore */ } }
     extra.rfb = want; extra.gh = null;
@@ -82,7 +107,7 @@ function updateExtra() {
 
 function applyDot() {
     const rfb = UI.rfb;
-    if (!rfb) return;
+    if (!rfb || !checkCompat(rfb)) return;
     let dot = false;
     try { dot = !!UI.getSetting("show_dot"); } catch (e) { /* ignore */ }
     // 触摸板模式下必须看得见光标：服务器没给光标形状时显示一个小点
@@ -385,8 +410,30 @@ function addSettings() {
         showCursor();
     });
     sl.addEventListener("input", () => store.set(LS_SPEED, sl.value));
+
+    const li3 = document.createElement("li");
+    li3.id = "noVNC_setting_touchpad_note";
+    li3.style.cssText = "display:none;font-size:0.85em;opacity:0.8;white-space:normal;";
+    li2.after(li3);
+    updateNote();
+}
+
+// 设置面板里的版本提示：不兼容时禁用开关并说明；版本未测试时提醒
+function updateNote() {
+    const note = document.getElementById("noVNC_setting_touchpad_note");
+    const cb = document.getElementById("noVNC_setting_touchpad");
+    if (!note || !cb) return;
+    let text = "";
+    if (compat.checked && !compat.ok) {
+        text = "当前 noVNC（" + NOVNC_VER + "）与触摸板模式不兼容，已自动停用。请更新 pve-novnc-mobile。";
+        cb.disabled = true;
+    } else if (!TESTED_VERSIONS.includes(NOVNC_VER)) {
+        text = "触摸板模式未在 noVNC " + NOVNC_VER + " 上测试过，如有异常请关闭。";
+    }
+    note.textContent = text;
+    note.style.display = text ? "" : "none";
 }
 addSettings();
 updateExtra();
 
-window.novncTouchpad = { state: st, zoom, enabled, speed, UI, APP_URL, extra };   // 调试用
+window.novncTouchpad = { state: st, zoom, enabled, speed, UI, APP_URL, extra, compat, NOVNC_VER };   // 调试用
