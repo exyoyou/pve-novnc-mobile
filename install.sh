@@ -65,9 +65,16 @@ esac
 is_repo() { [ -f "$1/touchpad/novnc-touchpad.sh" ] && [ -f "$1/h264-fix/novnc-h264-fix.sh" ]; }
 
 fetch() {
+    # 防止 DIR 被误设成其它已有目录（例如 /root）而被整个删掉：只接受不存在、空目录或本项目的代码
+    if [ -e "$DIR" ] && ! is_repo "$DIR" && [ -n "$(ls -A "$DIR" 2>/dev/null)" ]; then
+        die "$DIR 已存在且不是本项目的代码，为安全起见不覆盖。请换一个 DIR 或手动处理。"
+    fi
     if [ -z "${SRC_URL:-}" ] && command -v git >/dev/null 2>&1 && [ -d "$DIR/.git" ]; then
-        say "更新代码：git pull（$DIR）"
-        git -C "$DIR" pull --ff-only -q
+        # 目录完全由本脚本管理：直接对齐到远程最新（远程历史被改写过也能更新，pull --ff-only 会失败）
+        say "更新代码：git fetch（$DIR）"
+        git -C "$DIR" fetch -q --depth 1 origin "$BRANCH" || die "git fetch 失败"
+        git -C "$DIR" reset -q --hard FETCH_HEAD
+        git -C "$DIR" clean -q -fdx
         return
     fi
     if [ -z "${SRC_URL:-}" ] && command -v git >/dev/null 2>&1 && [ ! -e "$DIR" ]; then
