@@ -5,7 +5,7 @@
 1. **修复「一直正在连接」**：部分安卓机打开虚拟机控制台永远卡在连接中（Chrome 和官方 PVE App 都会）。
 2. **触摸板模式**：手指滑动推动光标、轻点在光标处点击，像笔记本触摸板一样操作，而不是「点哪儿鼠标就跳到哪儿」。开关在 noVNC 左侧设置面板里。
 
-两个功能都**只改 PVE 服务器上的 noVNC 文件**，手机和电脑上什么都不用装；带 apt 钩子，PVE 升级覆盖文件后会自动重新打上。
+两个功能都**只改 PVE 服务器上的 noVNC 文件**，手机和电脑上什么都不用装。可选装 apt 钩子，PVE 升级覆盖文件后自动重新打上。
 
 > 适用版本：PVE 9.x，`novnc-pve 1.7.0-3`（noVNC 1.7）。其它版本脚本会检测，对不上就报错退出、不改文件。
 
@@ -19,16 +19,31 @@ bash -c "$(curl -fsSL https://raw.githubusercontent.com/exyoyou/pve-novnc-mobile
 
 代码会下载到 `/opt/pve-novnc-mobile`（有 git 用 git，没有就用 curl 下载压缩包），然后安装两个功能。**再运行一次同样的命令就是更新。**
 
-带参数（加在命令最后的 `-- ` 后面）：
+### 参数
 
-| 命令 | 作用 |
+参数写在命令最后，前面先加一个单独的 `--`（两个减号，后面空一格），例如：
+
+```bash
+# 安装 / 更新全部功能，并装 apt 钩子
+bash -c "$(curl -fsSL https://raw.githubusercontent.com/exyoyou/pve-novnc-mobile/main/install.sh)" -- --hook
+
+# 查看安装状态
+bash -c "$(curl -fsSL https://raw.githubusercontent.com/exyoyou/pve-novnc-mobile/main/install.sh)" -- --check
+
+# 全部卸载、恢复原样
+bash -c "$(curl -fsSL https://raw.githubusercontent.com/exyoyou/pve-novnc-mobile/main/install.sh)" -- --uninstall
+```
+
+| 参数 | 作用 |
 |---|---|
-| `bash -c "$(curl -fsSL …/install.sh)"` | 安装 / 更新全部功能（**不装 apt 钩子**） |
-| `bash -c "$(curl -fsSL …/install.sh)" -- --hook` | 安装 / 更新全部功能，**并装 apt 钩子** |
-| `bash -c "$(curl -fsSL …/install.sh)" -- --touchpad-only` | 只装触摸板模式（可与 `--hook` 同用） |
-| `bash -c "$(curl -fsSL …/install.sh)" -- --h264-only` | 只装「卡在正在连接」修复（可与 `--hook` 同用） |
-| `bash -c "$(curl -fsSL …/install.sh)" -- --check` | 查看状态，不修改 |
-| `bash -c "$(curl -fsSL …/install.sh)" -- --uninstall` | 全部卸载（含钩子）、恢复原样，并删除 `/opt/pve-novnc-mobile` |
+| （不加参数） | 安装 / 更新全部功能，**不装 apt 钩子** |
+| `--hook` | 安装 / 更新全部功能，**并装 apt 钩子** |
+| `--touchpad-only` | 只装触摸板模式 |
+| `--h264-only` | 只装「卡在正在连接」修复 |
+| `--check` | 查看状态，不做任何修改 |
+| `--uninstall` | 全部卸载（含钩子）、恢复原样，并删除 `/opt/pve-novnc-mobile` |
+
+`--hook` 可以和 `--touchpad-only` / `--h264-only` 同时用，例如 `-- --touchpad-only --hook`。
 
 **关于 apt 钩子**：PVE 升级 `novnc-pve` 包时会覆盖被修改的文件，两个功能随之失效。
 - 不装钩子（默认）：升级后再运行一次安装命令即可。
@@ -111,7 +126,7 @@ ssh root@<PVE> 'sh /root/novnc-touchpad/novnc-touchpad.sh'
 - 在 `/usr/share/novnc-pve/index.html.tpl` 的 `</head>` 前加一行 `<script type="module" src="/novnc/app/touchpad.js?v=<哈希>">`
 - 仅 `--install-hook` 时：备份副本 `/usr/local/share/novnc-touchpad/touchpad.js`、脚本 `/usr/local/sbin/novnc-touchpad.sh`、apt 钩子 `/etc/apt/apt.conf.d/99novnc-touchpad`
 
-**不修改 noVNC 的 `app.js`**：单指移动直接读原始 touch 事件（noVNC 的手势识别要滑过 50px 才算拖动，不适合精确定位）；轻点、多指手势则在 `document` 上用捕获阶段拦截 noVNC 的手势事件，改到光标位置后调用 noVNC 内部的鼠标函数。
+**不修改 noVNC 的 `app.js`**：单指移动直接读原始 touch 事件（noVNC 的手势识别要滑过 50px 才算拖动，不适合精确定位）；轻点、多指手势则在 `document` 上用捕获阶段拦截 noVNC 的手势事件，改到光标位置后调用 noVNC 内部的鼠标函数；捏合缩放和画面跟随通过 noVNC 显示层的视口（viewport）和缩放比例实现。
 
 ---
 
@@ -128,8 +143,14 @@ docs/h264-hang.md              功能 1 的排查记录
 ```
 
 ## 恢复原状
-用一键脚本加 `-- --uninstall`，或者手动（先卸触摸板，再卸修复）：
+推荐用一键脚本卸载（会自动处理顺序，并删除 `/opt/pve-novnc-mobile`）：
 ```bash
-sh /usr/local/sbin/novnc-touchpad.sh --uninstall
-sh /usr/local/sbin/novnc-h264-fix.sh --uninstall   # 会重装 novnc-pve
+bash -c "$(curl -fsSL https://raw.githubusercontent.com/exyoyou/pve-novnc-mobile/main/install.sh)" -- --uninstall
+```
+
+或者手动，用下载下来的代码（先卸触摸板，再卸修复）：
+```bash
+sh /opt/pve-novnc-mobile/touchpad/novnc-touchpad.sh --uninstall
+sh /opt/pve-novnc-mobile/h264-fix/novnc-h264-fix.sh --uninstall   # 会重装 novnc-pve
+rm -rf /opt/pve-novnc-mobile
 ```
